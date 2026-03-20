@@ -32,25 +32,29 @@ contract Division is IDivision {
 contract AdditionOptimized is IAddition {
     uint256 number = 1;
 
-    function addition(uint256 value) public {
-        /* YOUR SOLUTION GOES HERE */
+    function addition(uint256 value) external {
+        unchecked {
+            number += value;
+        }
     }
 }
 
 contract SubtractionOptimized is ISubtraction {
     uint256 number = 100;
 
-    function subtraction(uint256 value) public {
-        /* YOUR SOLUTION GOES HERE */
+    function subtraction(uint256 value) external {
+        unchecked {
+            number -= value;
+        }
     }
 }
 
 contract DivisionOptimized is IDivision {
-    function divisionBy2(uint256 number) public pure returns (uint256) {
-        /* YOUR SOLUTION GOES HERE */
+    function divisionBy2(uint256 number) external pure returns (uint256) {
+        return number >> 1;
     }
 
-    function divisionBy128(uint256 number) public pure returns (uint256) {
-        /* YOUR SOLUTION GOES HERE */
+    function divisionBy128(uint256 number) external pure returns (uint256) {
+        return number >> 7;
     }
 }

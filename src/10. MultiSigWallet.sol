@@ -1,7 +1,176 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.25;
 
-contract MultiSigWalletOptimized {}
+import {NestedIfOptimized} from "./09. NestedIf.sol";
+
+contract MultiSigWalletOptimized {
+    address[] public owners;
+    mapping(address => bool) public isOwner;
+    Transaction[] public transactions;
+    mapping(uint256 => mapping(address => bool)) public confirmations;
+    uint256 public required;
+
+    struct Transaction {
+        address destination;
+        bool executed;
+        uint32 confirmationCount;
+        uint32 executionTimestamp;
+        uint256 transactionID;
+        uint256 value;
+    }
+
+    error NotOwner();
+    error DoesNotExist();
+    error AlreadyConfirmed();
+    error AlreadyExecuted();
+    error OwnersRequired();
+    error InvalidNumberOfConfirms();
+    error InvalidOwner();
+
+    event Deposit(address indexed sender, uint256 value);
+    event Submission(uint256 indexed transactionId);
+    event Confirmation(address indexed owner, uint256 indexed transactionId);
+    event Execution(uint256 indexed transactionId);
+    event ExecutionFailure(uint256 indexed transactionId);
+
+    modifier onlyOwner() {
+        if(!isOwner[msg.sender]) {
+            revert NotOwner();
+        }
+        _;
+    }
+
+    modifier transactionExists(uint256 transactionId) {
+        if(transactionId>=transactions.length){
+            revert DoesNotExist();
+        }
+        _;
+    }
+
+    modifier notConfirmed(uint256 transactionId) {
+        if(confirmations[transactionId][msg.sender]){
+            revert AlreadyConfirmed();
+        }
+        _;
+    }
+
+    modifier notExecuted(uint256 transactionId) {
+        if(transactions[transactionId].executed){
+            revert AlreadyExecuted();
+        }
+        _;
+    }
+
+    constructor(address[] memory _owners, uint256 _required) {
+        uint256 length = _owners.length;
+        if(length==0) {
+            revert OwnersRequired();
+        }
+
+        if(_required == 0){
+            revert InvalidNumberOfConfirms();
+        }
+
+        if(_required > length){
+            revert InvalidNumberOfConfirms();
+        }
+
+        owners = new address[](_owners.length);
+
+        for (uint256 i = 0; i < length; ) {
+            address owner = _owners[i];
+            if (owner == address(0)) revert InvalidOwner();
+            if (isOwner[owner]) revert InvalidOwner();
+
+            isOwner[owner] = true;
+            owners[i] = owner;
+            unchecked { ++i; }
+        }
+
+        required = _required;
+    }
+
+    receive() external payable {
+        emit Deposit(msg.sender, msg.value);
+    }
+
+    function submitTransaction(address destination, uint256 value) external onlyOwner {
+        uint256 txLen = transactions.length;
+        transactions.push(
+            Transaction({
+                transactionID: txLen,
+                destination: destination,
+                value: value,
+                confirmationCount: 0,
+                executionTimestamp: 0,
+                executed: false
+            })
+        );
+
+        emit Submission(txLen);
+    }
+
+    function confirmTransaction(uint256 transactionId)
+    external
+    onlyOwner
+    transactionExists(transactionId)
+    notConfirmed(transactionId)
+    {
+        confirmations[transactionId][msg.sender] = true;
+        Transaction storage txn = transactions[transactionId];
+        txn.confirmationCount += 1;
+
+        emit Confirmation(msg.sender, transactionId);
+
+        if (txn.confirmationCount >= required) {
+            executeTransaction(transactionId);
+        }
+    }
+
+    function executeTransaction(uint256 transactionId)
+    public
+    onlyOwner
+    transactionExists(transactionId)
+    notExecuted(transactionId)
+    {
+        if (transactions[transactionId].confirmationCount >= required) {
+            transactions[transactionId].executed = true;
+
+            (bool success,) = transactions[transactionId].destination.call{value: transactions[transactionId].value}("");
+            if (success) {
+                emit Execution(transactionId);
+            } else {
+                transactions[transactionId].executed = false;
+                emit ExecutionFailure(transactionId);
+            }
+        }
+    }
+
+    function getTransactionCount() external view returns (uint256) {
+        return transactions.length;
+    }
+
+    function getConfirmations(uint256 transactionId) public view returns (address[] memory) {
+        address[] memory _confirmations = new address[](owners.length);
+        uint256 count = 0;
+
+        for (uint256 i = 0; i < owners.length;) {
+            if (confirmations[transactionId][owners[i]]) {
+                _confirmations[count] = owners[i];
+                unchecked { ++count; }
+            }
+            unchecked { ++i; }
+        }
+
+        address[] memory confirmationsTrimmed = new address[](count);
+        for (uint256 i = 0; i < count;) {
+            confirmationsTrimmed[i] = _confirmations[i];
+            unchecked { ++i; }
+        }
+
+        return confirmationsTrimmed;
+    }
+}
 
 contract MultiSigWallet {
     address[] public owners;
